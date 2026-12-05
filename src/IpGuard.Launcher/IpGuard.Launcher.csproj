@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- WinExe: без окна консоли, пользователь ничего не видит -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>IpGuard.Launcher</AssemblyName>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IpGuard.Core\IpGuard.Core.csproj" />
+  </ItemGroup>
+</Project>

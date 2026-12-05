@@ -1,0 +1,41 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{2F789ECE-84EB-4A2C-9285-7E98F02FC940}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IpGuard.Core", "src\IpGuard.Core\IpGuard.Core.csproj", "{DFCABD4F-7093-444C-9738-D23C4613BF7D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IpGuard.Launcher", "src\IpGuard.Launcher\IpGuard.Launcher.csproj", "{44AA6356-9091-4E48-95F6-113A9194793E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "IpGuard.Service", "src\IpGuard.Service\IpGuard.Service.csproj", "{8666A714-6F21-4FD3-988B-8E5F8A7C8208}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DFCABD4F-7093-444C-9738-D23C4613BF7D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DFCABD4F-7093-444C-9738-D23C4613BF7D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DFCABD4F-7093-444C-9738-D23C4613BF7D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DFCABD4F-7093-444C-9738-D23C4613BF7D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{44AA6356-9091-4E48-95F6-113A9194793E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{44AA6356-9091-4E48-95F6-113A9194793E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{44AA6356-9091-4E48-95F6-113A9194793E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{44AA6356-9091-4E48-95F6-113A9194793E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8666A714-6F21-4FD3-988B-8E5F8A7C8208}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8666A714-6F21-4FD3-988B-8E5F8A7C8208}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8666A714-6F21-4FD3-988B-8E5F8A7C8208}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8666A714-6F21-4FD3-988B-8E5F8A7C8208}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{DFCABD4F-7093-444C-9738-D23C4613BF7D} = {2F789ECE-84EB-4A2C-9285-7E98F02FC940}
+		{44AA6356-9091-4E48-95F6-113A9194793E} = {2F789ECE-84EB-4A2C-9285-7E98F02FC940}
+		{8666A714-6F21-4FD3-988B-8E5F8A7C8208} = {2F789ECE-84EB-4A2C-9285-7E98F02FC940}
+	EndGlobalSection
+EndGlobal
