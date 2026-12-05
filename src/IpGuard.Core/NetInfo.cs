@@ -8,14 +8,21 @@ public sealed record AdapterInfo(string Id, string Name, string Description, boo
 
 public static class NetInfo
 {
+    // Опрос адаптеров может бросить исключение (сбой драйвера, урезанная среда) —
+    // в этом случае считаем, что адаптеров нет: сеть приложениям остаётся закрытой.
+    static NetworkInterface[] All()
+    {
+        try { return NetworkInterface.GetAllNetworkInterfaces(); }
+        catch { return Array.Empty<NetworkInterface>(); }
+    }
+
     public static List<AdapterInfo> ListAdapters() =>
-        NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-            .Select(n => new AdapterInfo(n.Id, n.Name, n.Description, n.OperationalStatus == OperationalStatus.Up))
-            .ToList();
+        All().Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+             .Select(n => new AdapterInfo(n.Id, n.Name, n.Description, n.OperationalStatus == OperationalStatus.Up))
+             .ToList();
 
     public static NetworkInterface? FindUp(string adapterId) =>
-        NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n =>
+        All().FirstOrDefault(n =>
             string.Equals(n.Id, adapterId, StringComparison.OrdinalIgnoreCase) &&
             n.OperationalStatus == OperationalStatus.Up);
 

@@ -24,7 +24,7 @@ public sealed unsafe class WfpManager : IDisposable
 {
     public static readonly Guid ProviderKey = new("6b1f3a52-8d0e-4c8e-9a4e-2f8a7c1d9e01");
     public static readonly Guid SubLayerKey = new("6b1f3a52-8d0e-4c8e-9a4e-2f8a7c1d9e02");
-    const string StateFile = "wfp.bin";
+    const string StateFile = "wfp-filters.json";
 
     static readonly Guid[] AllLayers =
     {

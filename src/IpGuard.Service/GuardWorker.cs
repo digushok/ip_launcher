@@ -18,6 +18,11 @@ public sealed class GuardState
     /// <summary>Момент, когда IP стал неразрешённым (null — первая проверка ещё не прошла или IP в порядке).</summary>
     public DateTime? BadSinceUtc;
     public bool FirstCheckDone;
+    /// <summary>
+    /// Аварийный режим: сетевой фильтр (WFP) недоступен, значит отключить приложению интернет нечем.
+    /// Тогда выбранные приложения не запускаются вовсе, а запущенные закрываются.
+    /// </summary>
+    public bool Degraded = true;
 }
 
 public sealed class GuardWorker : BackgroundService
@@ -37,12 +42,26 @@ public sealed class GuardWorker : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         ConfigStore.EnsureDataDir();
-        _s.Config = ConfigStore.Load();
-        _wfp = new WfpManager();
-        ApplyConfig(_s.Config);
+        var loaded = ConfigStore.TryLoad(out var loadError);
+        if (loaded is not null)
+        {
+            _s.Config = loaded;
+            ApplyConfig(loaded);
+        }
+        else
+        {
+            // Настройки не прочитались: действующие IFEO и постоянные WFP-запреты не трогаем,
+            // разрешения не выдаём. Окно настроек покажет ошибку; новое сохранение всё исправит.
+            _ifeoError = loadError;
+            _configBroken = true;
+        }
 
-        NetworkChange.NetworkAddressChanged += (_, _) => OnNetworkChanged();
-        NetworkChange.NetworkAvailabilityChanged += (_, _) => OnNetworkChanged();
+        try
+        {
+            NetworkChange.NetworkAddressChanged += (_, _) => OnNetworkChanged();
+            NetworkChange.NetworkAvailabilityChanged += (_, _) => OnNetworkChanged();
+        }
+        catch { /* без уведомлений остаётся периодическая проверка */ }
 
         _ = Task.Run(() => PipeLoop(Protocol.QueryPipe, admin: false, ct), ct);
         _ = Task.Run(() => PipeLoop(Protocol.AdminPipe, admin: true, ct), ct);
@@ -65,16 +84,47 @@ public sealed class GuardWorker : BackgroundService
         _wfp?.Dispose(); // динамические разрешения исчезают → приложения снова без сети
     }
 
+    string? _ifeoError;
+    string? _wfpError;
+    bool _configBroken;
+
     void ApplyConfig(GuardConfig cfg)
     {
         var paths = cfg.ActiveApps.Select(a => PathUtil.Normalize(a.Path)).ToList();
-        _wfp!.ApplyPersistent(paths);
-        _wfp.SetVpnPermit(paths, null);
-        Ifeo.Apply(paths, LauncherPath);
+        try { Ifeo.Apply(paths, LauncherPath); _ifeoError = null; }
+        catch (Exception e) { _ifeoError = "перехват запуска: " + e.Message; }
+        ApplyWfp(paths);
         _vpnSignature = "";
     }
 
+    /// <summary>Поставить блокирующие фильтры. При неудаче — аварийный режим (см. GuardState.Degraded).</summary>
+    bool ApplyWfp(List<string> paths)
+    {
+        try
+        {
+            _wfp ??= new WfpManager();
+            _wfp.ApplyPersistent(paths);
+            _wfp.SetVpnPermit(paths, null);
+            _wfpError = null;
+            lock (_s.Lock) _s.Degraded = false;
+            return true;
+        }
+        catch (Exception e)
+        {
+            _wfpError = "сетевой фильтр (WFP) недоступен: " + e.Message;
+            lock (_s.Lock) _s.Degraded = true;
+            try { _wfp?.Dispose(); } catch { }
+            _wfp = null;
+            return false;
+        }
+    }
+
     void OnNetworkChanged()
+    {
+        try { OnNetworkChangedCore(); } catch { _revokeRequested = true; _wake.Release(); }
+    }
+
+    void OnNetworkChangedCore()
     {
         // Если изменился сам VPN-адаптер (пропал, сменил адрес) — сразу снять разрешение,
         // не дожидаясь проверки. Привязка к интерфейсу и так не пускает трафик мимо VPN,
@@ -87,10 +137,14 @@ public sealed class GuardWorker : BackgroundService
 
     static string VpnSignature(string adapterId)
     {
-        var nic = string.IsNullOrEmpty(adapterId) ? null : NetInfo.FindUp(adapterId);
-        if (nic is null) return "down";
-        var addrs = nic.GetIPProperties().UnicastAddresses.Select(u => u.Address.ToString()).OrderBy(x => x);
-        return "up|" + string.Join(",", addrs);
+        try
+        {
+            var nic = string.IsNullOrEmpty(adapterId) ? null : NetInfo.FindUp(adapterId);
+            if (nic is null) return "down";
+            var addrs = nic.GetIPProperties().UnicastAddresses.Select(u => u.Address.ToString()).OrderBy(x => x);
+            return "up|" + string.Join(",", addrs);
+        }
+        catch { return "error"; }
     }
 
     async Task EvaluateAsync(CancellationToken ct)
@@ -101,6 +155,27 @@ public sealed class GuardWorker : BackgroundService
             GuardConfig cfg;
             lock (_s.Lock) cfg = _s.Config;
             var paths = cfg.ActiveApps.Select(a => PathUtil.Normalize(a.Path)).ToList();
+
+            bool degraded;
+            lock (_s.Lock) degraded = _s.Degraded;
+            if (_configBroken || (degraded && !ApplyWfp(paths)))
+            {
+                lock (_s.Lock)
+                {
+                    _s.Status = new StatusInfo
+                    {
+                        Allowed = false,
+                        Reason = "аварийный режим: выбранные приложения не запускаются",
+                        LastCheckUtc = DateTime.UtcNow,
+                        LastError = _configBroken ? _ifeoError : _wfpError,
+                    };
+                    _s.BadSinceUtc ??= DateTime.UtcNow;
+                    _s.FirstCheckDone = true;
+                }
+                _firstCheck.TrySetResult();
+                Enforce();
+                return;
+            }
 
             if (_revokeRequested)
             {
@@ -128,7 +203,7 @@ public sealed class GuardWorker : BackgroundService
                     ExternalIp = result.ExternalIp,
                     Reason = allowed ? "OK" : result.Reason,
                     LastCheckUtc = DateTime.UtcNow,
-                    LastError = error,
+                    LastError = error ?? _ifeoError,
                 };
                 if (allowed) _s.BadSinceUtc = null;
                 else if (wasAllowed || !_s.FirstCheckDone) _s.BadSinceUtc ??= DateTime.UtcNow;
@@ -142,7 +217,8 @@ public sealed class GuardWorker : BackgroundService
 
     string? TrySetPermit(List<string> paths, ulong? luid)
     {
-        try { _wfp!.SetVpnPermit(paths, luid); return null; }
+        if (_wfp is null) return _wfpError ?? "WFP not initialized";
+        try { _wfp.SetVpnPermit(paths, luid); return null; }
         catch (Exception e) { return e.Message; }
     }
 
@@ -169,9 +245,11 @@ public sealed class GuardWorker : BackgroundService
     {
         Dictionary<string, AppRule> rules;
         DateTime? badSince;
+        bool degraded;
         lock (_s.Lock)
         {
-            if (_s.Status.Allowed || _s.BadSinceUtc is null) return;
+            degraded = _s.Degraded;
+            if (!degraded && (_s.Status.Allowed || _s.BadSinceUtc is null)) return;
             badSince = _s.BadSinceUtc;
             rules = new(StringComparer.OrdinalIgnoreCase);
             foreach (var r in _s.Config.ActiveApps) rules[PathUtil.Normalize(r.Path)] = r;
@@ -187,9 +265,9 @@ public sealed class GuardWorker : BackgroundService
                     var path = ProcessPath(p.Id);
                     if (path is null || !rules.TryGetValue(path, out var rule)) continue;
                     var started = p.StartTime.ToUniversalTime();
-                    bool kill = started < badSince
+                    bool kill = degraded || (started < badSince
                         ? rule.OnChange == ChangeAction.Kill
-                        : rule.OnWrongIp == WrongIpMode.Deny;
+                        : rule.OnWrongIp == WrongIpMode.Deny);
                     if (kill) p.Kill(entireProcessTree: true);
                 }
                 catch { /* процесс завершился или недоступен */ }
@@ -248,7 +326,9 @@ public sealed class GuardWorker : BackgroundService
                         timeout.CancelAfter(TimeSpan.FromSeconds(30));
                         var line = await PipeClient.ReadLineAsync(server, timeout.Token);
                         var req = line is null ? null : JsonSerializer.Deserialize<Request>(line, ConfigStore.Json);
-                        var resp = req is null ? new Response { Error = "bad request" } : await HandleAsync(req, admin, timeout.Token);
+                        Response resp;
+                        try { resp = req is null ? new Response { Error = "bad request" } : await HandleAsync(req, admin, timeout.Token); }
+                        catch (Exception e) { resp = new Response { Error = e.GetType().Name + ": " + e.Message }; }
                         await PipeClient.WriteLineAsync(server, resp, timeout.Token);
                     }
                     catch { }
@@ -299,6 +379,7 @@ public sealed class GuardWorker : BackgroundService
                 {
                     ConfigStore.Save(cfg);
                     lock (_s.Lock) _s.Config = cfg;
+                    _configBroken = false;
                     ApplyConfig(cfg);
                 }
                 catch (Exception e) { return new Response { Error = e.Message }; }
@@ -323,6 +404,7 @@ public sealed class GuardWorker : BackgroundService
         {
             var rule = _s.Config.ActiveApps.FirstOrDefault(a => PathUtil.Same(a.Path, norm));
             if (rule is null) return Protocol.DecisionAllow; // не наше приложение
+            if (_s.Degraded) return Protocol.DecisionDeny;   // сеть закрыть нечем — не запускаем
             if (_s.Status.Allowed) return Protocol.DecisionAllow;
             // IP не тот: «без интернета» — запускаем (сеть закрыта WFP), иначе не запускаем.
             return rule.OnWrongIp == WrongIpMode.NoInternet ? Protocol.DecisionAllow : Protocol.DecisionDeny;

@@ -17,9 +17,10 @@ sealed class MainForm : Form
     {
         Dock = DockStyle.Fill, AllowUserToAddRows = false, RowHeadersVisible = false,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
     };
 
-    static readonly string[] WrongIpText = { "Не запускать", "Запускать без интернета" };
+    static readonly string[] WrongIpText = { "Не запускать", "Без интернета" };
     static readonly string[] ChangeText = { "Отключить интернет", "Закрыть приложение" };
 
     public MainForm(GuardConfig cfg, StatusInfo? status, string? password)
@@ -100,11 +101,11 @@ sealed class MainForm : Form
 
     void BuildGrid()
     {
-        _grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Вкл", FillWeight = 8 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Путь к программе", FillWeight = 52 });
-        var c1 = new DataGridViewComboBoxColumn { HeaderText = "Если IP не тот", FillWeight = 20 };
+        _grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Вкл", FillWeight = 7 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Путь к программе", FillWeight = 45 });
+        var c1 = new DataGridViewComboBoxColumn { HeaderText = "Если IP не тот", FillWeight = 22 };
         c1.Items.AddRange(WrongIpText);
-        var c2 = new DataGridViewComboBoxColumn { HeaderText = "Если IP сменился во время работы", FillWeight = 20 };
+        var c2 = new DataGridViewComboBoxColumn { HeaderText = "При смене IP во время работы", FillWeight = 26 };
         c2.Items.AddRange(ChangeText);
         _grid.Columns.Add(c1);
         _grid.Columns.Add(c2);
@@ -223,8 +224,8 @@ sealed class MainForm : Form
     void ShowStatus(StatusInfo? s)
     {
         if (s is null) { _status.Text = "нет данных"; return; }
-        var head = s.Allowed ? "✔ IP разрешён — приложениям открыта сеть только через VPN"
-                             : "✖ Приложения без сети";
+        var head = s.Allowed ? "IP разрешён: приложениям открыта сеть только через VPN"
+                             : "Приложения без сети";
         _status.Text = $"{head}\nVPN: {(s.VpnUp ? "подключён" : "нет")}   Внешний IP: {s.ExternalIp ?? "—"}   " +
                        $"Причина: {s.Reason}" + (s.LastError is null ? "" : $"\nОшибка: {s.LastError}");
         _status.ForeColor = s.Allowed ? Color.DarkGreen : Color.DarkRed;
