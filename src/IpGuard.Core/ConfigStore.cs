@@ -8,7 +8,8 @@ namespace IpGuard.Core;
 
 /// <summary>
 /// Хранение настроек: %ProgramData%\IpGuard, доступ только SYSTEM и администраторам,
-/// содержимое зашифровано DPAPI (область машины) с дополнительной энтропией.
+/// содержимое зашифровано DPAPI ключом учётной записи службы (LocalSystem) с дополнительной энтропией:
+/// расшифровать может только SYSTEM, даже администратору для этого нужно сначала стать SYSTEM.
 /// </summary>
 public static class ConfigStore
 {
@@ -33,39 +34,53 @@ public static class ConfigStore
         dir.SetAccessControl(sec);
     }
 
-    public static GuardConfig Load()
+    /// <summary>
+    /// Загрузить настройки. null — файл есть, но не читается (повреждён или чужой ключ):
+    /// служба тогда НЕ снимает действующие запреты.
+    /// </summary>
+    public static GuardConfig? TryLoad(out string? error)
     {
+        error = null;
         try
         {
             if (!File.Exists(ConfigPath)) return new GuardConfig();
-            var plain = ProtectedData.Unprotect(File.ReadAllBytes(ConfigPath), Entropy, DataProtectionScope.LocalMachine);
-            return JsonSerializer.Deserialize<GuardConfig>(plain, Json) ?? new GuardConfig();
+            var plain = Unprotect(File.ReadAllBytes(ConfigPath));
+            return JsonSerializer.Deserialize<GuardConfig>(plain, Json) ?? throw new InvalidDataException("empty");
         }
-        catch
+        catch (Exception e)
         {
-            return new GuardConfig();
+            error = "не удалось прочитать настройки: " + e.Message;
+            return null;
         }
     }
 
     public static void Save(GuardConfig cfg)
     {
         EnsureDataDir();
-        var plain = JsonSerializer.SerializeToUtf8Bytes(cfg, Json);
-        var enc = ProtectedData.Protect(plain, Entropy, DataProtectionScope.LocalMachine);
+        var enc = Protect(JsonSerializer.SerializeToUtf8Bytes(cfg, Json));
         var tmp = ConfigPath + ".tmp";
         File.WriteAllBytes(tmp, enc);
         File.Move(tmp, ConfigPath, overwrite: true);
     }
 
-    // Небольшие служебные файлы состояния (ключи WFP-фильтров и т.п.) — тоже под DPAPI.
+#if WINE_TEST
+    // Только для тестовой сборки под Wine (там нет DPAPI). В релиз не попадает.
+    static byte[] Protect(byte[] d) => d;
+    static byte[] Unprotect(byte[] d) => d;
+#else
+    static byte[] Protect(byte[] d) => ProtectedData.Protect(d, Entropy, DataProtectionScope.CurrentUser);
+    static byte[] Unprotect(byte[] d) => ProtectedData.Unprotect(d, Entropy, DataProtectionScope.CurrentUser);
+#endif
+
+    // Служебное состояние (ключи WFP-фильтров — только GUID, ничего личного) хранится открыто,
+    // чтобы деинсталлятор, запущенный от администратора, мог снять фильтры.
     public static T? LoadState<T>(string name)
     {
         try
         {
             var p = Path.Combine(DataDir, name);
             if (!File.Exists(p)) return default;
-            var plain = ProtectedData.Unprotect(File.ReadAllBytes(p), Entropy, DataProtectionScope.LocalMachine);
-            return JsonSerializer.Deserialize<T>(plain, Json);
+            return JsonSerializer.Deserialize<T>(File.ReadAllBytes(p), Json);
         }
         catch { return default; }
     }
@@ -73,8 +88,7 @@ public static class ConfigStore
     public static void SaveState<T>(string name, T value)
     {
         EnsureDataDir();
-        var enc = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(value, Json), Entropy, DataProtectionScope.LocalMachine);
-        File.WriteAllBytes(Path.Combine(DataDir, name), enc);
+        File.WriteAllBytes(Path.Combine(DataDir, name), JsonSerializer.SerializeToUtf8Bytes(value, Json));
     }
 
     public static void DeleteState(string name)

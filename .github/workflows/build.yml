@@ -16,4 +16,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: IpGuard-win-x64
-          path: out/
+          path: |
+            out/IpGuard-Setup.exe
+            out/IpGuard-win-x64.zip

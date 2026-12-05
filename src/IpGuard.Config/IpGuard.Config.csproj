@@ -1,10 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- WinForms подключается напрямую (без Microsoft.NET.Sdk.WindowsDesktop), чтобы собиралось и на Linux. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>IpGuard.Config</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Using Include="System.Drawing" />
+    <Using Include="System.Windows.Forms" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\IpGuard.Core\IpGuard.Core.csproj" />
   </ItemGroup>
