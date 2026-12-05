@@ -2,9 +2,12 @@ name: build
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -19,3 +22,18 @@ jobs:
           path: |
             out/IpGuard-Setup.exe
             out/IpGuard-win-x64.zip
+
+      # Обновление main = выпуск версии: релиз v<Version из Directory.Build.props>, если такого ещё нет.
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          $tag = "v$ver"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Релиз $tag уже есть — пропускаю"; exit 0 }
+          gh release create $tag out/IpGuard-Setup.exe out/IpGuard-win-x64.zip `
+            --target $env:GITHUB_SHA --title "IpGuard $ver (предварительная)" `
+            --notes-file RELEASE_NOTES.md --prerelease
